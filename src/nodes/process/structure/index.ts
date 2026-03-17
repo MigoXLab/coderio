@@ -54,11 +54,31 @@ export const generateStructure = async (figma: FigmaFrameInfo) => {
         const jsonContent = extractJSON(structureResult);
         const parsedStructure = JSON.parse(jsonContent) as Protocol | Protocol[];
 
+        // When AI returns a flat array of sections, wrap them in a root node
+        let protocol: Protocol;
+        if (Array.isArray(parsedStructure)) {
+            if (parsedStructure.length === 1) {
+                protocol = parsedStructure[0]!;
+            } else {
+                const rootName = figma.name || 'LandingPage';
+                protocol = {
+                    id: rootName,
+                    data: {
+                        name: rootName,
+                        purpose: `Root layout composing ${parsedStructure.length} sections`,
+                        elements: [],
+                        layout: parsedStructure[0]?.data?.layout,
+                    },
+                    children: parsedStructure,
+                };
+            }
+        } else {
+            protocol = parsedStructure;
+        }
+
         // Post-process structure: normalize names, populate elements, annotate paths
         logger.printInfoLog('Processing structure tree...');
-        postProcessStructure(parsedStructure, frames);
-
-        const protocol = (Array.isArray(parsedStructure) ? parsedStructure[0] : parsedStructure) as Protocol;
+        postProcessStructure(protocol, frames);
 
         // Extract component props and states for reusable components
         if (frames && protocol) {

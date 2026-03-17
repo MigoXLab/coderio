@@ -103,38 +103,35 @@ export const findImageNodes = (nodes: FigmaFrameInfo[], absoluteBoundingBox?: Fi
         if (node.visible === false) {
             continue;
         }
-        // Rule 1: If node type is VECTOR, directly add to imageNodeIds
-        else if (node.type === 'VECTOR') {
+
+        if (node.type === 'VECTOR') {
             imageNodes.push(assignImageObject(node, exportSvgIfNeeded(node, absoluteBoundingBox)));
-        }
-        // Rule 2: If node type is IMAGE or has imageRef, directly add to imageNodeIds
-        else if (isImageNode(node) || isImageNodeViaName(node)) {
-            if (isImageNode(node) || hasAnyImageNodeInDescendants(node)) {
-                imageNodes.push(assignImageObject(node, FigmaImageFormat.PNG));
-            } else {
-                imageNodes.push(assignImageObject(node, exportSvgIfNeeded(node, absoluteBoundingBox)));
-            }
         } else if (isMaskNode(node)) {
             imageNodes.push(assignImageObject(node, FigmaImageFormat.PNG));
-        }
-        // Rule 3: For nodes with children, check if any leaf descendant is a TEXT node with characters
-        else if (node.children && node.children.length > 0) {
-            const hasAnyTextNode = hasAnyTextNodeWithCharacters(node);
+        } else if (isImageNode(node)) {
+            imageNodes.push(assignImageObject(node, FigmaImageFormat.PNG));
+        } else if (node.children && node.children.length > 0) {
+            const hasText = hasAnyTextNodeWithCharacters(node);
+            const hasImage = hasAnyImageNodeInDescendants(node);
 
-            if (hasAnyTextNode) {
-                const firstLevelChildrenHasImageNode = node.children.some((child: FigmaFrameInfo) => isImageNode(child));
-                const firstLevelChildrenHasTextNode = node.children.some((child: FigmaFrameInfo) => isTextNode(child));
-                if (firstLevelChildrenHasImageNode && !firstLevelChildrenHasTextNode) {
-                    imageNodes.push(assignImageObject(node, FigmaImageFormat.PNG));
-                } else {
-                    const childImageIds = findImageNodes(node.children, absoluteBoundingBox);
-                    imageNodes.push(...childImageIds);
-                }
-            } else if (hasAnyImageNodeInDescendants(node)) {
-                imageNodes.push(assignImageObject(node, FigmaImageFormat.PNG));
+            if (hasText || hasImage) {
+                const childImageNodes = findImageNodes(node.children, absoluteBoundingBox);
+                imageNodes.push(...childImageNodes);
             } else {
-                imageNodes.push(assignImageObject(node, exportSvgIfNeeded(node, absoluteBoundingBox)));
+                // Pure vector/shape group with no text or image descendants.
+                // If all children are basic shapes, treat as a single icon unit;
+                // otherwise recurse to decompose composite groups.
+                const isSimpleVectorIcon = node.children.every((child: FigmaFrameInfo) => isBasicShapeType(child.type));
+
+                if (isSimpleVectorIcon) {
+                    imageNodes.push(assignImageObject(node, exportSvgIfNeeded(node, absoluteBoundingBox)));
+                } else {
+                    const childImageNodes = findImageNodes(node.children, absoluteBoundingBox);
+                    imageNodes.push(...childImageNodes);
+                }
             }
+        } else if (isImageNodeViaName(node)) {
+            imageNodes.push(assignImageObject(node, exportSvgIfNeeded(node, absoluteBoundingBox)));
         }
     }
 
@@ -216,7 +213,14 @@ export const isImageNode = (node: FigmaFrameInfo): boolean => {
 
 /** Check if node is image node via name **/
 export const isImageNodeViaName = (node: FigmaFrameInfo): boolean => {
-    return (node && node.name.toLowerCase().includes('img')) || node.name.toLowerCase().includes('image');
+    if (!node) return false;
+    const name = node.name.toLowerCase();
+    return name.includes('img') || name.includes('image');
+};
+
+/** Check if a Figma node type is a basic shape (non-container leaf element) **/
+export const isBasicShapeType = (type: string): boolean => {
+    return ['VECTOR', 'BOOLEAN_OPERATION', 'LINE', 'ELLIPSE', 'RECTANGLE', 'STAR', 'REGULAR_POLYGON'].includes(type);
 };
 
 /** Check if node is mask node **/
